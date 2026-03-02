@@ -1,14 +1,12 @@
 import React, { useState } from 'react';
 import { Form, Input, Button, Card, message, Row, Col } from 'antd';
-import { PhoneOutlined, IdcardOutlined, UserOutlined } from '@ant-design/icons';
+import { PhoneOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import '../styles/Login.css';
 
 interface LoginFormValues {
   phone: string;
-  name: string;
-  aadhar: string;
 }
 
 function Login() {
@@ -23,8 +21,6 @@ function Login() {
     try {
       const response = await axios.post(`${API_URL}/api/auth/login`, {
         phone: values.phone,
-        name: values.name || 'User',
-        aadhar: values.aadhar || '',
       });
       localStorage.setItem('user', JSON.stringify(response.data));
       message.success('Login successful!');
@@ -70,32 +66,6 @@ function Login() {
                 />
               </Form.Item>
 
-              <Form.Item
-                label="Name"
-                name="name"
-                rules={[{ required: true, message: 'Please enter your name' }]}
-              >
-                <Input
-                  prefix={<UserOutlined />}
-                  placeholder="Full name"
-                />
-              </Form.Item>
-
-              <Form.Item
-                label="Aadhar Number"
-                name="aadhar"
-                rules={[
-                  { required: true, message: 'Please enter your Aadhar number' },
-                  { pattern: /^[0-9]{12}$/, message: 'Please enter a valid 12-digit Aadhar number' },
-                ]}
-              >
-                <Input
-                  prefix={<IdcardOutlined />}
-                  placeholder="12-digit Aadhar number"
-                  type="password"
-                />
-              </Form.Item>
-
               <Form.Item>
                 <Button
                   type="primary"
@@ -109,7 +79,7 @@ function Login() {
               </Form.Item>
 
               <div style={{ textAlign: 'center', color: '#666', fontSize: '12px' }}>
-                <p>Default Admin: Phone: 9999999999, Name: Admin, Aadhar: 123456789012</p>
+                <p>Admin Phone: 9999999999</p>
               </div>
             </Form>
           </Card>

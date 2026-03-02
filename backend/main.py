@@ -59,10 +59,9 @@ app.add_middleware(
 
 # Pydantic models
 class UserCreate(BaseModel):
-    name: str
     phone: str
-    aadhar: str
-    is_admin: bool = False
+    name: str = 'User'
+    aadhar: str = ''
 
 class UserResponse(BaseModel):
     id: int
@@ -114,17 +113,12 @@ def get_db():
 def login(user_data: UserCreate, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.phone == user_data.phone).first()
     if not user:
-        user = User(name=user_data.name, phone=user_data.phone, aadhar=user_data.aadhar, is_admin=False)
+        # Check if this is the admin phone number
+        is_admin = (user_data.phone == '9999999999')
+        user = User(name=user_data.name, phone=user_data.phone, aadhar=user_data.aadhar, is_admin=is_admin)
         db.add(user)
         db.commit()
         db.refresh(user)
-    return user
-
-@app.post("/api/auth/admin-login", response_model=UserResponse)
-def admin_login(phone: str, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.phone == phone, User.is_admin == True).first()
-    if not user:
-        raise HTTPException(status_code=401, detail="Admin not found")
     return user
 
 # User routes
@@ -138,17 +132,33 @@ def get_user(user_id: int, db: Session = Depends(get_db)):
 # Meal routes
 @app.post("/api/meals", response_model=MealResponse)
 def create_meal(meal: MealCreate, db: Session = Depends(get_db)):
-    new_meal = Meal(
-        user_id=meal.user_id,
-        meal_type=meal.meal_type,
-        date=meal.date,
-        is_eating=meal.is_eating,
-        veg_non_veg=meal.veg_non_veg
-    )
-    db.add(new_meal)
-    db.commit()
-    db.refresh(new_meal)
-    return new_meal
+    # Check if meal already exists for this user/date/meal_type
+    existing_meal = db.query(Meal).filter(
+        Meal.user_id == meal.user_id,
+        Meal.date == meal.date,
+        Meal.meal_type == meal.meal_type
+    ).first()
+    
+    if existing_meal:
+        # Update existing meal
+        existing_meal.is_eating = meal.is_eating
+        existing_meal.veg_non_veg = meal.veg_non_veg
+        db.commit()
+        db.refresh(existing_meal)
+        return existing_meal
+    else:
+        # Create new meal
+        new_meal = Meal(
+            user_id=meal.user_id,
+            meal_type=meal.meal_type,
+            date=meal.date,
+            is_eating=meal.is_eating,
+            veg_non_veg=meal.veg_non_veg
+        )
+        db.add(new_meal)
+        db.commit()
+        db.refresh(new_meal)
+        return new_meal
 
 @app.get("/api/meals/{date}", response_model=List[MealResponse])
 def get_meals_by_date(date: str, db: Session = Depends(get_db)):

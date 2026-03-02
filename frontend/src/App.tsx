@@ -63,16 +63,21 @@ function AppContent() {
     );
   }
 
-  const menuItems: MenuItem[] = [
-    { key: '/home', icon: <HomeOutlined />, label: 'Home' },
-    { key: '/meals', icon: <CoffeeOutlined />, label: 'Meals' },
-    { key: '/service-requests', icon: <HomeOutlined />, label: 'Issues' },
-    { key: '/perks', icon: <TagsOutlined />, label: 'Perks' },
-    { key: '/profile', icon: <UserOutlined />, label: 'Profile' },
-  ];
+  let menuItems: MenuItem[] = [];
 
   if (user.is_admin) {
-    menuItems.splice(1, 4, { key: '/admin', icon: <HomeOutlined />, label: 'Admin Panel' });
+    menuItems = [
+      { key: '/admin', icon: <HomeOutlined />, label: 'Admin Panel' },
+      { key: '/profile', icon: <UserOutlined />, label: 'Profile' },
+    ];
+  } else {
+    menuItems = [
+      { key: '/home', icon: <HomeOutlined />, label: 'Home' },
+      { key: '/meals', icon: <CoffeeOutlined />, label: 'Meals' },
+      { key: '/service-requests', icon: <HomeOutlined />, label: 'Issues' },
+      { key: '/perks', icon: <TagsOutlined />, label: 'Perks' },
+      { key: '/profile', icon: <UserOutlined />, label: 'Profile' },
+    ];
   }
 
   return (
@@ -85,13 +90,22 @@ function AppContent() {
       </Header>
       <Content style={{ padding: '20px', marginBottom: '80px' }}>
         <Routes>
-          <Route path="/home" element={<TenantDashboard user={user} />} />
-          <Route path="/meals" element={<MealTracker user={user} />} />
-          <Route path="/service-requests" element={<ServiceRequests user={user} />} />
-          <Route path="/perks" element={<Perks />} />
-          <Route path="/profile" element={<Profile user={user} />} />
-          <Route path="/admin" element={user.is_admin ? <AdminDashboard user={user} /> : <div>Unauthorized</div>} />
-          <Route path="*" element={<TenantDashboard user={user} />} />
+          {user.is_admin ? (
+            <>
+              <Route path="/admin" element={<AdminDashboard user={user} />} />
+              <Route path="/profile" element={<Profile user={user} />} />
+              <Route path="*" element={<AdminDashboard user={user} />} />
+            </>
+          ) : (
+            <>
+              <Route path="/home" element={<TenantDashboard user={user} />} />
+              <Route path="/meals" element={<MealTracker user={user} />} />
+              <Route path="/service-requests" element={<ServiceRequests user={user} />} />
+              <Route path="/perks" element={<Perks />} />
+              <Route path="/profile" element={<Profile user={user} />} />
+              <Route path="*" element={<TenantDashboard user={user} />} />
+            </>
+          )}
         </Routes>
       </Content>
       <div style={{
