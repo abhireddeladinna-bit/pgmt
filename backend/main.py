@@ -7,10 +7,17 @@ from pydantic import BaseModel
 from datetime import datetime
 from typing import List
 import os
+from dotenv import load_dotenv
 
-# Database setup
-DATABASE_URL = "sqlite:///./pgmt.db"
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+load_dotenv()
+
+# Database setup - PostgreSQL from Render
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://user:password@localhost/pgmt")
+# Handle psycopg2 URL format compatibility
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 

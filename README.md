@@ -4,9 +4,16 @@ A PWA for managing hostels with meal tracking, service requests, and admin dashb
 
 ## 🚀 Quick Start
 
-**Backend:**
+**Prerequisites:**
+- Backend: Python 3.13+, PostgreSQL (Render free tier)
+- Frontend: Node.js 16+
+
+**Backend Setup:**
 ```bash
 cd backend
+# Create .env with DATABASE_URL (see POSTGRESQL_SETUP.md)
+pip install -r requirements.txt
+python init_db.py
 python -m uvicorn main:app --reload
 ```
 → `http://localhost:8000`
@@ -41,7 +48,7 @@ npm install && npm start
 
 ## 🛠️ Tech Stack
 
-React 18 + TypeScript + Ant Design | FastAPI + SQLAlchemy + SQLite | PWA
+React 18 + TypeScript + Ant Design | FastAPI + SQLAlchemy | **PostgreSQL** (Render)
 
 ## 📁 Project Structure
 
@@ -59,18 +66,25 @@ pgmt/
 ## 🗄️ Database Tools
 
 ```bash
+# Setup PostgreSQL (see POSTGRESQL_SETUP.md)
+cd backend
+# Set DATABASE_URL in .env
+python init_db.py  # Create tables & admin user
+
 # Run SQL queries
-python backend/query.py "SELECT * FROM users"
+python query.py "SELECT * FROM users"
 
 # Web database UI
-python backend/db_ui.py  # → http://localhost:5000
+python db_ui.py  # → http://localhost:5000
 
 # Manage users
-python backend/usermanager.py
+python usermanager.py
 
 # Database info
-python backend/dbhelper.py
+python dbhelper.py stats
 ```
+
+PostgreSQL is hosted on **Render Free Tier** (~$5/month)
 
 ## 📦 Database Schema
 

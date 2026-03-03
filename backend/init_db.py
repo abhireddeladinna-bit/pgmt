@@ -4,32 +4,56 @@ PGMT Admin Initialization Script
 Run this after starting the backend to create default admin user
 """
 
-import sqlite3
 from datetime import datetime
 import os
+from dotenv import load_dotenv
+from sqlalchemy import create_engine, Column, Integer, String, Boolean, DateTime
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import sessionmaker
+
+load_dotenv()
+
+# Database setup - PostgreSQL from Render
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://user:password@localhost/pgmt")
+# Handle psycopg2 URL format compatibility
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+engine = create_engine(DATABASE_URL)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, index=True)
+    phone = Column(String, unique=True, index=True)
+    aadhar = Column(String, unique=True, index=True)
+    is_admin = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 def init_admin():
-    db_path = 'pgmt.db'
-    
-    # Create database if it doesn't exist
-    if not os.path.exists(db_path):
-        print("📄 Creating database...")
-    
-    conn = sqlite3.connect(db_path)
-    cursor = conn.cursor()
-    
     try:
+        # Create all tables
+        Base.metadata.create_all(bind=engine)
+        print("✅ Database tables created!")
+        
+        db = SessionLocal()
+        
         # Check if admin exists
-        cursor.execute("SELECT * FROM users WHERE phone = '9999999999'")
-        admin = cursor.fetchone()
+        admin = db.query(User).filter(User.phone == '9999999999').first()
         
         if not admin:
             # Create admin user
-            cursor.execute("""
-                INSERT INTO users (name, phone, aadhar, is_admin, created_at)
-                VALUES (?, ?, ?, ?, ?)
-            """, ('Admin', '9999999999', '123456789012', 1, datetime.utcnow().isoformat()))
-            conn.commit()
+            admin = User(
+                name='Admin',
+                phone='9999999999',
+                aadhar='123456789012',
+                is_admin=True,
+                created_at=datetime.utcnow()
+            )
+            db.add(admin)
+            db.commit()
             print("✅ Admin user created successfully!")
             print("   Phone: 9999999999")
             print("   Name: Admin")
@@ -38,20 +62,20 @@ def init_admin():
             print("✅ Admin user already exists!")
         
         # List all users
-        cursor.execute("SELECT id, name, phone, is_admin FROM users")
-        users = cursor.fetchall()
+        users = db.query(User).all()
         if users:
             print("\n📋 Current Users:")
             for user in users:
-                role = "👤 Admin" if user[3] else "👥 Tenant"
-                print(f"  {role} - {user[1]} ({user[2]})")
+                role = "👤 Admin" if user.is_admin else "👥 Tenant"
+                print(f"  {role} - {user.name} ({user.phone})")
+        
+        print("\n✅ Database ready!")
+        db.close()
         
     except Exception as e:
         print(f"❌ Error: {e}")
-    finally:
-        conn.close()
-    
-    print("\n✅ Database ready!")
+        print("\n💡 Make sure DATABASE_URL is set in .env or as environment variable")
+        print("   Example: postgresql://user:password@host:port/database")
 
 if __name__ == "__main__":
     init_admin()

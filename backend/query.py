@@ -1,27 +1,55 @@
 #!/usr/bin/env python3
 """
-SQL Query Runner - Execute queries against PGMT database
+SQL Query Runner - Execute queries against PGMT PostgreSQL database
 """
 
-import sqlite3
+import os
 import sys
-from pathlib import Path
+from dotenv import load_dotenv
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from tabulate import tabulate
 
-DB_PATH = Path(__file__).parent / "pgmt.db"
+load_dotenv()
 
-def connect_db():
-    """Connect to database"""
-    if not DB_PATH.exists():
-        print(f"❌ Database not found at {DB_PATH}")
+def get_connection():
+    """Connect to PostgreSQL database"""
+    db_url = os.getenv("DATABASE_URL")
+    if not db_url:
+        print("❌ DATABASE_URL not found in .env file")
+        print("   Example: postgresql://user:password@host:port/pgmt")
         sys.exit(1)
-    return sqlite3.connect(DB_PATH)
+    
+    # Handle psycopg2 URL format compatibility
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql://", 1)
+    
+    try:
+        # Parse PostgreSQL URL
+        import re
+        match = re.match(r'postgresql://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)', db_url)
+        if not match:
+            print("❌ Invalid DATABASE_URL format")
+            print("   Expected: postgresql://user:password@host:port/database")
+            sys.exit(1)
+        
+        user, password, host, port, database = match.groups()
+        conn = psycopg2.connect(
+            dbname=database,
+            user=user,
+            password=password,
+            host=host,
+            port=int(port)
+        )
+        return conn
+    except psycopg2.Error as e:
+        print(f"❌ Connection failed: {e}")
+        sys.exit(1)
 
 def run_query(sql):
     """Run SQL query and display results"""
-    conn = connect_db()
-    conn.row_factory = sqlite3.Row
-    cursor = conn.cursor()
+    conn = get_connection()
+    cursor = conn.cursor(cursor_factory=RealDictCursor)
     
     try:
         cursor.execute(sql)
@@ -58,7 +86,7 @@ def run_query(sql):
         
         conn.close()
     
-    except sqlite3.Error as e:
+    except psycopg2.Error as e:
         conn.close()
         print(f"❌ SQL Error: {e}")
         sys.exit(1)

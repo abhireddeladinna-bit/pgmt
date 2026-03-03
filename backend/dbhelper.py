@@ -1,214 +1,258 @@
 #!/usr/bin/env python3
 """
-Database Helper Tool - View and manage PGMT database
+Database Helper Tool - View and manage PGMT PostgreSQL database
 """
 
-import sqlite3
+import os
 import sys
+from dotenv import load_dotenv
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from datetime import datetime
-from pathlib import Path
 from tabulate import tabulate
 
-DB_PATH = Path(__file__).parent / "pgmt.db"
+load_dotenv()
 
-def connect_db():
-    """Connect to SQLite database"""
-    if not DB_PATH.exists():
-        print(f"❌ Database not found at {DB_PATH}")
+def get_connection():
+    """Connect to PostgreSQL database"""
+    db_url = os.getenv("DATABASE_URL")
+    if not db_url:
+        print("❌ DATABASE_URL not found in .env file")
+        print("   Example: postgresql://user:password@host:port/pgmt")
         sys.exit(1)
-    return sqlite3.connect(DB_PATH)
-
-def get_table_schema(conn, table_name):
-    """Get table structure"""
-    cursor = conn.cursor()
-    cursor.execute(f"PRAGMA table_info({table_name})")
-    return cursor.fetchall()
-
-def list_tables():
-    """List all tables in database"""
-    conn = connect_db()
-    cursor = conn.cursor()
-    cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
-    tables = cursor.fetchall()
-    conn.close()
-    return [t[0] for t in tables]
+    
+    # Handle psycopg2 URL format compatibility
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql://", 1)
+    
+    try:
+        # Parse PostgreSQL URL
+        import re
+        match = re.match(r'postgresql://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)', db_url)
+        if not match:
+            print("❌ Invalid DATABASE_URL format")
+            print("   Expected: postgresql://user:password@host:port/database")
+            sys.exit(1)
+        
+        user, password, host, port, database = match.groups()
+        conn = psycopg2.connect(
+            dbname=database,
+            user=user,
+            password=password,
+            host=host,
+            port=int(port)
+        )
+        return conn
+    except psycopg2.Error as e:
+        print(f"❌ Connection failed: {e}")
+        sys.exit(1)
 
 def show_users():
     """Display all users"""
-    conn = connect_db()
-    cursor = conn.cursor()
-    cursor.execute("SELECT id, name, phone, aadhar, is_admin, created_at FROM users")
-    rows = cursor.fetchall()
-    conn.close()
+    conn = get_connection()
+    cursor = conn.cursor(cursor_factory=RealDictCursor)
     
-    if not rows:
-        print("📭 No users found")
-        return
-    
-    headers = ["ID", "Name", "Phone", "Aadhar", "Admin", "Created"]
-    data = []
-    for row in rows:
-        data.append([
-            row[0],
-            row[1],
-            row[2],
-            f"****{row[3][-4:]}",  # Mask aadhar
-            "✅ Yes" if row[4] else "❌ No",
-            row[5][:19] if row[5] else "N/A"
-        ])
-    
-    print("\n👥 USERS TABLE")
-    print(tabulate(data, headers=headers, tablefmt="grid"))
-    print(f"Total: {len(rows)} users\n")
+    try:
+        cursor.execute("""
+            SELECT id, name, phone, aadhar, is_admin, created_at FROM users
+            ORDER BY id
+        """)
+        rows = cursor.fetchall()
+        
+        if not rows:
+            print("📭 No users found")
+            return
+        
+        headers = ["ID", "Name", "Phone", "Aadhar", "Role", "Created"]
+        data = []
+        for row in rows:
+            role = "✅ Admin" if row['is_admin'] else "👥 Tenant"
+            aadhar = f"****{row['aadhar'][-4:]}" if row['aadhar'] else "N/A"
+            created = row['created_at'].date() if row['created_at'] else "N/A"
+            data.append([row['id'], row['name'], row['phone'], aadhar, role, created])
+        
+        print("\n👥 USERS TABLE")
+        print(tabulate(data, headers=headers, tablefmt="grid"))
+        print(f"Total: {len(rows)} users\n")
+    finally:
+        conn.close()
 
 def show_meals():
     """Display all meals"""
-    conn = connect_db()
-    cursor = conn.cursor()
-    cursor.execute("SELECT id, user_id, meal_type, date, is_eating, veg_non_veg, created_at FROM meals ORDER BY date DESC, id DESC")
-    rows = cursor.fetchall()
-    conn.close()
+    conn = get_connection()
+    cursor = conn.cursor(cursor_factory=RealDictCursor)
     
-    if not rows:
-        print("📭 No meals found")
-        return
-    
-    headers = ["ID", "User ID", "Type", "Date", "Eating", "Type", "Created"]
-    data = []
-    for row in rows:
-        data.append([
-            row[0],
-            row[1],
-            row[2].capitalize(),
-            row[3],
-            "✅ Yes" if row[4] else "❌ No",
-            row[5].capitalize() if row[5] else "N/A",
-            row[6][:19] if row[6] else "N/A"
-        ])
-    
-    print("\n🍽️  MEALS TABLE")
-    print(tabulate(data[:50], headers=headers, tablefmt="grid"))  # Show last 50
-    if len(rows) > 50:
-        print(f"... and {len(rows) - 50} more records")
-    print(f"Total: {len(rows)} meals\n")
+    try:
+        cursor.execute("""
+            SELECT id, user_id, meal_type, date, is_eating, veg_non_veg, created_at 
+            FROM meals 
+            ORDER BY created_at DESC LIMIT 50
+        """)
+        rows = cursor.fetchall()
+        
+        if not rows:
+            print("📭 No meals found")
+            return
+        
+        headers = ["ID", "User", "Type", "Date", "Eating", "Pref", "Created"]
+        data = []
+        for row in rows:
+            eating = "✅ Yes" if row['is_eating'] else "❌ No"
+            pref = row['veg_non_veg'].capitalize() if row['veg_non_veg'] else "N/A"
+            data.append([
+                row['id'],
+                row['user_id'],
+                row['meal_type'].capitalize(),
+                row['date'],
+                eating,
+                pref,
+                row['created_at'].date()
+            ])
+        
+        print("\n🍽️  MEALS TABLE (Recent)")
+        print(tabulate(data, headers=headers, tablefmt="grid"))
+        print(f"Total showing: {len(rows)}\n")
+    finally:
+        conn.close()
 
 def show_requests():
     """Display all service requests"""
-    conn = connect_db()
-    cursor = conn.cursor()
-    cursor.execute("SELECT id, user_id, issue, status, created_at, resolved_at FROM service_requests ORDER BY id DESC")
-    rows = cursor.fetchall()
-    conn.close()
+    conn = get_connection()
+    cursor = conn.cursor(cursor_factory=RealDictCursor)
     
-    if not rows:
-        print("📭 No requests found")
-        return
-    
-    headers = ["ID", "User ID", "Issue", "Status", "Created", "Resolved"]
-    data = []
-    for row in rows:
-        data.append([
-            row[0],
-            row[1],
-            row[2][:30] + "..." if len(row[2]) > 30 else row[2],
-            row[3],
-            row[4][:19] if row[4] else "N/A",
-            row[5][:19] if row[5] else "Pending"
-        ])
-    
-    print("\n🔧 SERVICE REQUESTS TABLE")
-    print(tabulate(data, headers=headers, tablefmt="grid"))
-    print(f"Total: {len(rows)} requests\n")
+    try:
+        cursor.execute("""
+            SELECT id, user_id, issue, status, created_at, resolved_at 
+            FROM service_requests 
+            ORDER BY id DESC
+        """)
+        rows = cursor.fetchall()
+        
+        if not rows:
+            print("📭 No requests found")
+            return
+        
+        headers = ["ID", "User", "Issue", "Status", "Created", "Resolved"]
+        data = []
+        for row in rows:
+            issue = row['issue'][:30] + "..." if len(row['issue']) > 30 else row['issue']
+            resolved = row['resolved_at'].date() if row['resolved_at'] else "Pending"
+            data.append([
+                row['id'],
+                row['user_id'],
+                issue,
+                row['status'],
+                row['created_at'].date() if row['created_at'] else "N/A",
+                resolved
+            ])
+        
+        print("\n🔧 SERVICE REQUESTS TABLE")
+        print(tabulate(data, headers=headers, tablefmt="grid"))
+        print(f"Total: {len(rows)} requests\n")
+    finally:
+        conn.close()
 
 def show_stats():
     """Show database statistics"""
-    conn = connect_db()
+    conn = get_connection()
     cursor = conn.cursor()
     
-    # User stats
-    cursor.execute("SELECT COUNT(*) FROM users")
-    user_count = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT COUNT(*) FROM users WHERE is_admin = 1")
-    admin_count = cursor.fetchone()[0]
-    
-    # Meal stats
-    cursor.execute("SELECT COUNT(*) FROM meals")
-    meal_count = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT COUNT(*) FROM meals WHERE is_eating = 1")
-    eating_count = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT COUNT(*) FROM meals WHERE veg_non_veg = 'veg' AND is_eating = 1")
-    veg_count = cursor.fetchone()[0]
-    
-    # Request stats
-    cursor.execute("SELECT COUNT(*) FROM service_requests")
-    request_count = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT COUNT(*) FROM service_requests WHERE status = 'Pending'")
-    pending_count = cursor.fetchone()[0]
-    
-    conn.close()
-    
-    print("\n📊 DATABASE STATISTICS")
-    print(f"  👥 Users: {user_count} (Admins: {admin_count})")
-    print(f"  🍽️  Meal Records: {meal_count}")
-    print(f"     └─ Eating: {eating_count} (Veg: {veg_count})")
-    print(f"  🔧 Service Requests: {request_count}")
-    print(f"     └─ Pending: {pending_count}\n")
+    try:
+        # User stats
+        cursor.execute("SELECT COUNT(*) FROM users")
+        user_count = cursor.fetchone()[0]
+        
+        cursor.execute("SELECT COUNT(*) FROM users WHERE is_admin = true")
+        admin_count = cursor.fetchone()[0]
+        
+        # Meal stats
+        cursor.execute("SELECT COUNT(*) FROM meals")
+        meal_count = cursor.fetchone()[0]
+        
+        cursor.execute("SELECT COUNT(*) FROM meals WHERE is_eating = true")
+        eating_count = cursor.fetchone()[0]
+        
+        cursor.execute("SELECT COUNT(*) FROM meals WHERE veg_non_veg = 'veg' AND is_eating = true")
+        veg_count = cursor.fetchone()[0]
+        
+        # Request stats
+        cursor.execute("SELECT COUNT(*) FROM service_requests")
+        request_count = cursor.fetchone()[0]
+        
+        cursor.execute("SELECT COUNT(*) FROM service_requests WHERE status = 'Pending'")
+        pending_count = cursor.fetchone()[0]
+        
+        print("\n📊 DATABASE STATISTICS")
+        print(f"  👥 Users: {user_count} (Admins: {admin_count})")
+        print(f"  🍽️  Meal Records: {meal_count}")
+        print(f"     └─ Eating: {eating_count} (Veg: {veg_count})")
+        print(f"  🔧 Service Requests: {request_count}")
+        print(f"     └─ Pending: {pending_count}\n")
+    finally:
+        conn.close()
 
 def show_schema():
     """Display database schema"""
-    conn = connect_db()
+    conn = get_connection()
+    cursor = conn.cursor(cursor_factory=RealDictCursor)
     
-    tables = list_tables()
-    print("\n📋 DATABASE SCHEMA\n")
-    
-    for table in tables:
-        schema = get_table_schema(conn, table)
-        print(f"📌 {table.upper()}")
+    try:
+        # Get all tables
+        cursor.execute("""
+            SELECT table_name FROM information_schema.tables 
+            WHERE table_schema = 'public' ORDER BY table_name
+        """)
+        tables = cursor.fetchall()
         
-        headers = ["Column", "Type", "NotNull", "Default", "PK"]
-        data = []
-        for col in schema:
-            data.append([
-                col[1],
-                col[2],
-                "✅" if col[3] else "❌",
-                col[4] if col[4] else "-",
-                "🔑" if col[5] else "-"
-            ])
+        print("\n📋 DATABASE SCHEMA\n")
         
-        print(tabulate(data, headers=headers, tablefmt="grid"))
-        print()
-    
-    conn.close()
+        for table in tables:
+            table_name = table['table_name']
+            cursor.execute(f"""
+                SELECT column_name, data_type, is_nullable
+                FROM information_schema.columns
+                WHERE table_name = '{table_name}' ORDER BY ordinal_position
+            """)
+            columns = cursor.fetchall()
+            
+            print(f"📌 {table_name.upper()}")
+            
+            headers = ["Column", "Type", "Nullable"]
+            data = []
+            for col in columns:
+                nullable = "✅" if col['is_nullable'] == 'YES' else "❌"
+                data.append([col['column_name'], col['data_type'], nullable])
+            
+            print(tabulate(data, headers=headers, tablefmt="grid"))
+            print()
+    finally:
+        conn.close()
 
 def count_today_meals():
     """Count today's meals by type"""
     from datetime import date
     today = date.today().isoformat()
     
-    conn = connect_db()
+    conn = get_connection()
     cursor = conn.cursor()
     
-    for meal_type in ["breakfast", "lunch", "dinner"]:
-        cursor.execute(
-            "SELECT COUNT(*) FROM meals WHERE date = ? AND meal_type = ? AND is_eating = 1",
-            (today, meal_type)
-        )
-        count = cursor.fetchone()[0]
-        
-        cursor.execute(
-            "SELECT COUNT(*) FROM meals WHERE date = ? AND meal_type = ? AND is_eating = 1 AND veg_non_veg = 'veg'",
-            (today, meal_type)
-        )
-        veg_count = cursor.fetchone()[0]
-        
-        print(f"  {meal_type.capitalize()}: {count} (Veg: {veg_count})")
-    
-    conn.close()
+    try:
+        for meal_type in ["breakfast", "lunch", "dinner"]:
+            cursor.execute(
+                "SELECT COUNT(*) FROM meals WHERE date = %s AND meal_type = %s AND is_eating = true",
+                (today, meal_type)
+            )
+            count = cursor.fetchone()[0]
+            
+            cursor.execute(
+                "SELECT COUNT(*) FROM meals WHERE date = %s AND meal_type = %s AND is_eating = true AND veg_non_veg = %s",
+                (today, meal_type, 'veg')
+            )
+            veg_count = cursor.fetchone()[0]
+            
+            print(f"  {meal_type.capitalize()}: {count} (Veg: {veg_count})")
+    finally:
+        conn.close()
 
 def clear_all():
     """⚠️  WARNING: Clear all data"""
